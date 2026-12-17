@@ -14,7 +14,7 @@ const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 fn safe_integer(v: i64) -> Result<serde_json::Value, D1Error> {
     if v.unsigned_abs() > MAX_SAFE_INTEGER as u64 {
         return Err(D1Error::new(format!(
-            "integer {v} exceeds ±2^53, the range D1's JSON API carries without \
+            "integer {v} exceeds ±(2^53 - 1), the range D1's JSON API carries without \
              loss of precision"
         )));
     }
@@ -104,7 +104,7 @@ pub(crate) fn json_to_value(
                 }
                 // SQLite stores floats that happen to be integral as
                 // INTEGER; D1 then serializes them as JSON integers.
-                stmt::Type::F32 => CoreValue::F32(v as f32),
+                stmt::Type::F32 if (v as f32).is_finite() => CoreValue::F32(v as f32),
                 stmt::Type::F64 => CoreValue::F64(v as f64),
                 _ => {
                     return Err(D1Error::new(format!("cannot decode integer into {ty:?}")));
@@ -116,7 +116,7 @@ pub(crate) fn json_to_value(
                 .as_f64()
                 .ok_or_else(|| D1Error::new(format!("non-finite number: {n}")))?;
             match ty {
-                stmt::Type::F32 => CoreValue::F32(v as f32),
+                stmt::Type::F32 if (v as f32).is_finite() => CoreValue::F32(v as f32),
                 stmt::Type::F64 => CoreValue::F64(v),
                 // An integer column answering with a float means the stored
                 // value left the ±2^53 range D1's JSON API can represent.
@@ -234,6 +234,24 @@ mod tests {
 
         assert!(param_to_json(&CoreValue::U64(u64::MAX)).is_err());
         assert!(param_to_json(&CoreValue::U64(1 << 60)).is_err());
+    }
+
+    #[test]
+    fn rejects_lossy_scalar_conversions() {
+        for f in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            assert!(param_to_json(&CoreValue::F64(f)).is_err());
+            assert!(param_to_json(&CoreValue::F32(f as f32)).is_err());
+        }
+        for (n, t) in [
+            (256, stmt::Type::U8),
+            (-1, stmt::Type::U64),
+            (128, stmt::Type::I8),
+            (MAX_SAFE_INTEGER + 1, stmt::Type::I64),
+        ] {
+            assert!(json_to_value(&serde_json::json!(n), &t).is_err());
+        }
+        assert!(json_to_value(&serde_json::json!(1e100), &stmt::Type::F32).is_err());
+        assert!(json_to_value(&serde_json::json!([256]), &stmt::Type::Bytes).is_err());
     }
 
     #[test]
