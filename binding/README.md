@@ -38,3 +38,17 @@ Use `driver.page` with a unique, immutable, non-null integer key. It returns the
 Bind integer values within ±(2^53 − 1). Use TEXT for larger identifiers. The scalar checks do not validate numeric fields inside JSON documents.
 
 The upstream HTTP integration suite assumes a native runtime and HTTP credentials. Local binding tests cover a subset of its behavior. They do not establish full ORM compatibility or remote D1 latency.
+
+## Recipe input pilot
+
+The smoke model stores a submission ID, recipe and JSON text. For a shared table, call `page_with_scope` with a server-selected partition, e.g. `Some(("recipe", "a"))`, and index (recipe, id). The filter is a bound text equality applied on every page. Authorize the recipe before issuing a query and scope other CRUD operations separately. This helper does not enforce tenancy by itself.
+
+The local test creates 2,400 interleaved synthetic submissions. It verifies every projected value and ordered key for the 1,200 rows in partition A, rejects explicit transactions, checks a BLOB and exercises rollback. On three fresh local Miniflare runs (workerd 2026-07-30, debug Wasm), observed elapsed times in milliseconds were:
+
+| Rows per page | Requests per scan | Run 1 | Run 2 | Run 3 |
+|---:|---:|---:|---:|---:|
+| 32 | 38 | 47 | 60 | 48 |
+| 128 | 10 | 23 | 26 | 20 |
+| 512 | 3 | 12 | 12 | 8 |
+
+Each scan started and ended with 23 Wasm pages (1,507,328 bytes of linear memory). This excludes JS, D1 and runtime memory. Small payloads, fixed scan order and local execution limit comparisons. Prefer a conservative page size for wide records. A native Rust server cannot instantiate a Workers binding. Keep native storage separate or expose a purpose-specific Worker route after authentication and schema review.

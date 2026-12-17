@@ -15,6 +15,7 @@ fn name(s: &str) -> Result<String> {
 }
 
 fn query(
+    scope: Option<(&str, &str)>,
     table: &str,
     key: &str,
     columns: &[&str],
@@ -30,14 +31,18 @@ fn query(
         projection.push_str(&format!(", t.{}", name(col)?))
     }
     let mut params = Vec::new();
-    let filter = if let Some(n) = after {
+    let mut filter = String::new();
+    if let Some((column, value)) = scope {
+        filter = format!(" WHERE t.{} = ?", name(column)?);
+        params.push(stmt::Value::String(value.to_owned()));
+    }
+    if let Some(n) = after {
         let value = stmt::Value::I64(n);
         value::param_to_json(&value).map_err(failure)?;
         params.push(value);
-        format!(" WHERE {key} > ?")
-    } else {
-        String::new()
-    };
+        filter.push_str(if scope.is_some() { " AND " } else { " WHERE " });
+        filter.push_str(&format!("{key} > ?"));
+    }
     params.push(stmt::Value::I64((size + 1) as i64));
     Ok((
         format!(
@@ -79,7 +84,22 @@ impl D1 {
         after: Option<i64>,
         size: usize,
     ) -> Result<Page> {
-        let (sql, params) = query(table, key, columns, after, size)?;
+        self.page_with_scope(table, key, columns, after, size, None)
+            .await
+    }
+
+    /// Optionally restrict all pages to one string-valued partition.
+    /// Obtain the partition from the authenticated application context.
+    pub async fn page_with_scope(
+        &self,
+        table: &str,
+        key: &str,
+        columns: &[&str],
+        after: Option<i64>,
+        size: usize,
+        scope: Option<(&str, &str)>,
+    ) -> Result<Page> {
+        let (sql, params) = query(scope, table, key, columns, after, size)?;
         let rows = prepare(&self.0, &sql, &params)?
             .raw::<Json>()
             .await
@@ -91,6 +111,22 @@ impl D1 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn scope_is_bound_before_cursor() {
+        let (sql, params) = query(
+            Some(("recipe", "x' OR 1=1 --")),
+            "inputs",
+            "id",
+            &[],
+            Some(4),
+            10,
+        )
+        .unwrap();
+        assert!(!sql.contains("OR 1=1"));
+        assert!(sql.contains(r#"WHERE t."recipe" = ? AND t."id" > ?"#));
+        assert_eq!(params[1], stmt::Value::I64(4));
+        assert_eq!(params.len(), 3);
+    }
     #[test]
     fn boundaries() {
         let rows = |ids: &[i64]| ids.iter().map(|v| vec![Json::from(*v)]).collect();
@@ -104,14 +140,14 @@ mod tests {
     }
     #[test]
     fn bound_cursor() {
-        let (sql, params) = query("order", "id", &["select"], Some(42), 2).unwrap();
+        let (sql, params) = query(None, "order", "id", &["select"], Some(42), 2).unwrap();
         assert_eq!(
             sql,
             "SELECT t.\"id\", t.\"select\" FROM \"order\" AS t WHERE t.\"id\" > ? ORDER BY t.\"id\" ASC LIMIT ?"
         );
         assert_eq!(params, vec![stmt::Value::I64(42), stmt::Value::I64(3)]);
-        assert!(query("a; DROP", "k", &[], None, 2).is_err());
-        assert!(query("a", "k", &[], None, 0).is_err());
-        assert!(query("a", "k", &[], None, 1001).is_err());
+        assert!(query(None, "a; DROP", "k", &[], None, 2).is_err());
+        assert!(query(None, "a", "k", &[], None, 0).is_err());
+        assert!(query(None, "a", "k", &[], None, 1001).is_err());
     }
 }
