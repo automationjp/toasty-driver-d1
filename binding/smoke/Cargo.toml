@@ -1,0 +1,11 @@
+[package]
+name="binding-smoke"
+edition="2024"
+version="0.0.0"
+publish=false
+[lib]
+crate-type=["cdylib"]
+[dependencies]
+toasty-driver-d1-worker={path=".."}
+toasty={path="../vendor/toasty",version="=0.12.0",default-features=false}
+worker={version="0.9",features=["d1"]}

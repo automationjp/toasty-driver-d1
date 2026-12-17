@@ -1,0 +1,6 @@
+/vendor/
+/target/
+/smoke/target/
+/smoke/pkg/
+/smoke/node_modules/
+/Cargo.lock

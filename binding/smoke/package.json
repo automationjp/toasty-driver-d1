@@ -1,0 +1,7 @@
+{
+  "name": "toasty-d1-local-test",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node runner.mjs" },
+  "devDependencies": { "miniflare": "4.20260730.0" }
+}

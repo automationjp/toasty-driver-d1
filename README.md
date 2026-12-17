@@ -1,5 +1,9 @@
 # toasty-driver-d1
 
+**Workers users** — See [binding/](binding/README.md) for the experimental Rust binding crate, Toasty 0.12 setup and local D1 tests. The root crate and the rest of this page describe the upstream HTTP implementation.
+
+## Upstream HTTP driver
+
 A [Toasty](https://github.com/tokio-rs/toasty) driver for
 [Cloudflare D1](https://developers.cloudflare.com/d1/), speaking D1's HTTP API.
 
