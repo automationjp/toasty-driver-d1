@@ -1,4 +1,8 @@
 //! Request-scoped Cloudflare D1 binding for Toasty. Manage schema with Wrangler.
+mod batch;
+pub use batch::Write;
+mod page;
+pub use page::Page;
 mod error;
 mod value;
 use std::{borrow::Cow, sync::Arc};
@@ -99,14 +103,7 @@ impl D1 {
             let st = prepare(&self.0, sql, &params)?;
             if matches!(ret, SqlReturn::Count) {
                 let r = st.run().await.map_err(failure)?;
-                if !r.success() {
-                    return Err(failure(r.error().unwrap_or_default()));
-                }
-                let count = r
-                    .meta()
-                    .map_err(failure)?
-                    .and_then(|m| m.changes)
-                    .ok_or_else(|| failure("missing D1 changes"))?;
+                let count = batch::changes(&r)?;
                 return Ok(ExecResponse::count(count as _));
             }
             let rows = st.raw::<Json>().await.map_err(failure)?;
